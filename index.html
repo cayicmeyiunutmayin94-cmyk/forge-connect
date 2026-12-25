@@ -113,9 +113,10 @@ function host(){
   const code=String(crypto.getRandomValues(new Uint16Array(1))[0]%10000).padStart(4,'0');
   peer=new Peer(PRE+code);
   peer.on('open',()=>{$('big').textContent=code;say('Kumanda bekleniyor')});
-  peer.on('error',e=>{ if(e.type==='unavailable-id'){peer.destroy();host()} else say('Bağlantı hatası. Sayfayı yenile.') });
+  peer.on('error',e=>{ if(e.type==='unavailable-id'){peer.destroy();host()} else say('Bağlantı hatası: '+e.type) });
+  peer.on('disconnected',()=>setTimeout(()=>{if(!peer.destroyed)peer.reconnect()},2000));
   peer.on('connection',c=>{
-    if(conn&&conn.open){c.on('open',()=>c.close());return}
+    if(conn&&conn.open){c.on('open',()=>{c.send({t:'busy'});setTimeout(()=>c.close(),500)});return}
     conn=c; c.on('open',()=>{say('Kumanda bağlandı');c.send({t:'hi',apk:APK})}); c.on('data',receive); c.on('close',()=>{if(conn===c){clear();say('Kumanda ayrıldı')}});
   });
   peer.on('call',call=>{
@@ -148,6 +149,7 @@ function receive(d){
   if(d.t==='cmd')command(d.c);
   else if(d.t==='frame'){let v=$('cast');if(!v){v=stage('img');v.id='cast'}v.src='data:image/jpeg;base64,'+d.d}
   else if(d.t==='stop')clear();
+  else if(d.t==='pcm')pcm(d.d);
   else if(d.t==='in'){if(web)window.Forge.input(d.k,d.x||0,d.y||0,d.s||'')}
   else if(d.t==='url')openUrl(d.u);
   else if(d.t==='meta'){incoming={...d,parts:[],got:0};say('Dosya alınıyor')}
@@ -168,11 +170,12 @@ function join(){
   if(!/^\d{4}$/.test(code))return say('4 rakam yaz');
   if(!ready())return;
   say('Bağlanıyor'); peer&&peer.destroy(); peer=new Peer();
-  peer.on('error',()=>say('Bu kodla ekran bulunamadı. Kodu kontrol et.'));
+  peer.on('error',e=>say(e.type==='peer-unavailable'?'Bu kodla açık ekran yok. TV’deki kodu kontrol et.':'Bağlantı hatası: '+e.type));
   peer.on('open',()=>{
     conn=peer.connect(PRE+code,{reliable:true});
+    setTimeout(()=>{if(!$('join').hidden&&conn&&!conn.open)say('Ekran yanıt vermiyor. İki cihazı aynı Wi-Fi’ye bağla, VPN’i kapat.')},10000);
     conn.on('open',()=>{show('remote');say('Bağlandı: '+code)});
-    conn.on('data',d=>{if(d.t==='hi')tvKind(d.apk);else if(d.t==='fail')fallback(d.u)});
+    conn.on('data',d=>{if(d.t==='busy')setTimeout(()=>say('TV’de başka kumanda bağlı. TV sayfasını yenile.'),800);else if(d.t==='hi')tvKind(d.apk);else if(d.t==='fail')fallback(d.u)});
     conn.on('close',()=>{if($('remote').hidden)return;if(cast)stopCast();show('join');say('Bağlantı kesildi')});
   });
 }
@@ -192,6 +195,15 @@ async function upload(file){
 function mirror(){ if(!APK)return; cast?stopCast():window.Forge.startCast() }
 function casting(on){cast=on;$('mirror').lastChild.textContent=on?'Yansıtmayı durdur':'Ekranı yansıt';if(!on)send({t:'stop'})}
 function stopCast(){window.Forge.stopCast();casting(false)}
+let ac,next=0;
+function sound(d){if(conn?.open&&conn.dataChannel.bufferedAmount<8e5)send({t:'pcm',d})}
+function pcm(d){
+  if(!ac)return; const s=atob(d),b=ac.createBuffer(1,s.length/2,22050),a=b.getChannelData(0);
+  for(let i=0;i<a.length;i++){const v=s.charCodeAt(2*i)|s.charCodeAt(2*i+1)<<8;a[i]=(v>32767?v-65536:v)/32768}
+  const n=ac.createBufferSource();n.buffer=b;n.connect(ac.destination);
+  if(next<ac.currentTime||next>ac.currentTime+.3)next=ac.currentTime+.05;
+  n.start(next);next+=b.duration;
+}
 function frame(d){if(conn?.open&&conn.dataChannel.bufferedAmount<4e5)send({t:'frame',d})}
 function tvFail(u){if(!$('screen').hidden)send({t:'fail',u})}
 function fallback(u){if(!APK)return say('TV açamadı. Aktarma için telefonda APK gerekir.');say('TV açamadı. Yansıtmaya izin ver.');window.Forge.open(u);window.Forge.startCast()}
@@ -202,7 +214,7 @@ function goBack(){
   else{show('home');peer?.destroy();conn=null;clear();say('')}
   return true;
 }
-$('beScreen').onclick=()=>{if(ready()){show('screen');host()}};
+$('beScreen').onclick=()=>{if(ready()){ac=ac||new AudioContext();ac.resume();show('screen');host()}};
 $('beRemote').onclick=()=>{show('join');$('code').focus()};
 $('connect').onclick=join;
 $('full').onclick=()=>document.documentElement.requestFullscreen?.();
