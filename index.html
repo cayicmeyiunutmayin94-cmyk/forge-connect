@@ -96,7 +96,7 @@ h1{font-weight:200;font-size:clamp(2rem,9vw,3.5rem);text-align:center;letter-spa
 </section>
 <p id="msg" role="status"></p>
 </main>
-<footer>powered by AetherCore</footer>
+<footer>powered by AetherCore · v1.3</footer>
 <div id="stage" hidden></div>
 <button class="over" id="tap" hidden>Oynatmak için dokun</button>
 <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
@@ -173,7 +173,8 @@ function join(){
   peer.on('error',e=>say(e.type==='peer-unavailable'?'Bu kodla açık ekran yok. TV’deki kodu kontrol et.':'Bağlantı hatası: '+e.type));
   peer.on('open',()=>{
     conn=peer.connect(PRE+code,{reliable:true});
-    setTimeout(()=>{if(!$('join').hidden&&conn&&!conn.open)say('Ekran yanıt vermiyor. İki cihazı aynı Wi-Fi’ye bağla, VPN’i kapat.')},10000);
+    const c=conn,p=peer;
+    setTimeout(()=>{if(conn===c&&!c.open&&!$('join').hidden)say('Bağlanamadı (sunucu: '+(p.open?'bağlı':'yok')+', ağ: '+(c.peerConnection?.iceConnectionState||'yanıt yok')+'). Bu satırı not al.')},12000);
     conn.on('open',()=>{show('remote');say('Bağlandı: '+code)});
     conn.on('data',d=>{if(d.t==='busy')setTimeout(()=>say('TV’de başka kumanda bağlı. TV sayfasını yenile.'),800);else if(d.t==='hi')tvKind(d.apk);else if(d.t==='fail')fallback(d.u)});
     conn.on('close',()=>{if($('remote').hidden)return;if(cast)stopCast();show('join');say('Bağlantı kesildi')});
